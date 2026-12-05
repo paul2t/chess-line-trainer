@@ -42,7 +42,9 @@ h3 { font-size: 15px; margin: 0 0 8px; }
 .scope { margin-bottom: 6px; font-size: 14px; }
 
 .selbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 6px; background: #2c3a2a; border: 1px solid #44613f; border-radius: 12px; padding: 7px 10px; }
-.selbar span { flex: 1; font-weight: 600; }
+.selbar { flex-wrap: wrap; }
+.selbar span { flex: 1 1 100%; font-weight: 600; }
+.selbar .btn { flex: 1 1 0; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
 
 .lib-head { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
 .lib-head .btn { margin-left: 6px; }
@@ -233,7 +235,7 @@ a.btn { text-decoration: none; text-align: center; display: inline-flex; align-i
 .tbtns .btn { white-space: nowrap; padding-left: 8px; padding-right: 8px; }
 
 /* No text selection on tap (avoids Chrome's tap-to-search on list rows and chips). */
-.lrow, .frow, .bookhead, .bmain, .schap, .grow, .lmain, .fmain, .gmain, .chip, .crumb, .crumbs, .xrow, .movelist, .btn, .theme-pick, .selbar, .warnhead, .conf, .tbar, .status, .cb, .switch, .lines-tools, .file-actions, .train-card {
+.lrow, .frow, .bookhead, .bmain, .schap, .grow, .lmain, .fmain, .gmain, .chip, .crumb, .crumbs, .xrow, .movelist, .btn, .theme-pick, .selbar, .warnhead, .srow, .conf, .tbar, .status, .cb, .switch, .lines-tools, .file-actions, .train-card {
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .pgnbox { font-family: ui-monospace, monospace; font-size: 12px; -webkit-user-select: text; user-select: text; }
@@ -315,3 +317,12 @@ select.inp { appearance: auto; }
 .comment.long { cursor: pointer; position: relative; }
 .comment .ctext.clamp { display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .comment .more { display: block; color: var(--accent2); font-size: 12.5px; margin-top: 4px; }
+
+/* saved selections */
+.savedsel .warnhead { color: var(--text, #e8e8e8); }
+.savedsel { padding-top: 10px; padding-bottom: 10px; }
+.srow { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-top: 1px solid #ffffff12; }
+.srow:first-of-type { margin-top: 8px; }
+.srow .smain { flex: 1; min-width: 0; cursor: pointer; }
+.srow .sname { font-weight: 600; overflow-wrap: anywhere; }
+.srow.active .sname, .srow .sdot { color: #8fd08a; }

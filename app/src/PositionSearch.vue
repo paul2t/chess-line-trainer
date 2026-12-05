@@ -667,8 +667,14 @@ const trainPosition = () => train(trainable.value, fromHere.value);
 const trainMoves = () => train(moveTrainable.value.map((h) => ({ item: h.item, ply: h.first })), fromFirst.value);
 
 function selectIds(ids: string[]) {
-  state.selection = [...new Set(ids)];
-  emit('toast', `${state.selection.length} line(s) selected in the library`);
+  // A selection is for one side: with hits on both sides, the side of the open library tab is kept.
+  const side = (id: string) => allLines.value.get(id)?.color;
+  const sides = new Set(ids.map(side));
+  const keep = sides.has(state.settings.libraryTab) ? state.settings.libraryTab : (side(ids[0]) ?? state.settings.libraryTab);
+  const kept = sides.size > 1 ? ids.filter((id) => side(id) === keep) : ids;
+  state.selection = [...new Set(kept)];
+  state.settings.libraryTab = keep;
+  emit('toast', `${state.selection.length} line(s) selected in the library${sides.size > 1 ? ` (${keep === 'w' ? 'White' : 'Black'} only: a selection is for one side)` : ''}`);
 }
 
 const shown = ref(60);

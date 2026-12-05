@@ -5,6 +5,7 @@ import { isZip, readZipPgns, type ZipPgn } from './zip';
 import { planBookSync, applySync, planSummary, planIsEmpty, checkStudies } from './study';
 import {
   state, library, allLines, importPgn, removeChapter, renameChapter, removeLine, renameLine, setChapterColor, setChapterDisabled, moveLine, moveChapter, createChapter, isOff,
+  addToSelection, saveSelection, deleteSavedSel, savedSelLines, type SavedSel,
   createBook, renameBook, setBookDisabled, removeBook, moveBook, setChapterBook, bookChapters, chapterOff, type Book,
   priority, resting, dueAt, isToday, lineBadge, relDay, recentErrors, intervalDays, setDisabled, guessColor, conflicts, conflictPosition,
   type Conflict, type LibChapter, type LibEntry, type Mode, type Chapter,
@@ -112,12 +113,62 @@ function selState(ids: string[]): 'all' | 'some' | 'none' {
   return n === 0 ? 'none' : n === ids.length ? 'all' : 'some';
 }
 function toggleSel(ids: string[]) {
-  const s = new Set(state.selection);
-  if (selState(ids) === 'all') ids.forEach((id) => s.delete(id));
-  else ids.forEach((id) => s.add(id));
-  state.selection = [...s];
+  if (selState(ids) === 'all') {
+    const off = new Set(ids);
+    state.selection = state.selection.filter((id) => !off.has(id));
+  } else if (addToSelection(ids, tab.value)) {
+    emit('toast', `A selection is for one side: your ${tab.value === 'w' ? 'Black' : 'White'} selection was cleared.`);
+  }
 }
 function clearSel() { state.selection = []; }
+
+/* ---------- saved selections (named, one side each) ---------- */
+const savedClosed = ref(false);
+const savedHere = computed(() => state.savedSels.filter((x) => x.color === tab.value));
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
+const savedActive = (x: SavedSel) => state.selection.length > 0 && sameSet(savedSelLines(x), state.selection);
+async function saveCurrent() {
+  // The selection is on one side (maybe not the open tab's): it is saved with that side.
+  const ids = state.selection.filter((id) => allLines.value.has(id));
+  if (!ids.length) return;
+  const color = allLines.value.get(ids[0])!.color;
+  const side = color === 'w' ? 'White' : 'Black';
+  const name = await askText(`Name this ${side} selection`, '', 'Save');
+  if (!name) return;
+  const r = saveSelection(name, ids, color);
+  emit('toast', `${r.replaced ? 'Updated' : 'Saved'} “${r.sel.name}” (${ids.length} line${ids.length === 1 ? '' : 's'}) in the ${side} tab`);
+}
+function applySaved(x: SavedSel) {
+  menu.value = null;
+  const ids = savedSelLines(x);
+  if (!ids.length) return emit('toast', `“${x.name}”: its lines no longer exist.`);
+  state.selection = ids;
+  const gone = x.ids.length - ids.length;
+  emit('toast', `Selected “${x.name}”: ${ids.length} line${ids.length === 1 ? '' : 's'}${gone ? ` (${gone} no longer exist)` : ''}`);
+}
+function smartSaved(x: SavedSel) {
+  menu.value = null;
+  const ids = enabledIds(savedSelLines(x));
+  if (!ids.length) return emit('toast', 'No line to train in this selection.');
+  startSmart(ids);
+}
+async function renameSaved(x: SavedSel) {
+  menu.value = null;
+  const n = await askText('Rename selection', x.name);
+  if (!n) return;
+  if (state.savedSels.some((y) => y !== x && y.color === x.color && y.name.trim().toLowerCase() === n.trim().toLowerCase())) return emit('toast', 'A selection with this name already exists.');
+  x.name = n.trim();
+}
+function updateSaved(x: SavedSel) {
+  menu.value = null;
+  if (!sideSelection.value.length) return emit('toast', 'Select some lines first.');
+  x.ids = [...sideSelection.value];
+  emit('toast', `“${x.name}” now has ${x.ids.length} line${x.ids.length === 1 ? '' : 's'}`);
+}
+async function deleteSaved(x: SavedSel) {
+  menu.value = null;
+  if (await askConfirm(`Delete “${x.name}”?`, 'Only the saved selection is deleted, not its lines.', 'Delete')) deleteSavedSel(x);
+}
 /* ---------- copy as PGN (one game per line, Event = line title) ---------- */
 const pgnBox = ref('');
 function entriesPgn(entries: { e: LibEntry; chapter: Chapter }[]): string {
@@ -333,6 +384,7 @@ const menu = ref<
   | { kind: 'move'; c: LibChapter; e: LibEntry }
   | { kind: 'chbook'; c: LibChapter }
   | { kind: 'book'; s: Section }
+  | { kind: 'saved'; x: SavedSel }
   | { kind: 'bookdel'; b: Book }
   | { kind: 'add' }
 >(null);
@@ -379,7 +431,7 @@ function smartBook(s: Section) {
 }
 function selectBook(s: Section) {
   menu.value = null;
-  state.selection = [...state.selection.filter((id) => !onSide(id)), ...sectionIds(s)];
+  state.selection = [...new Set(sectionIds(s))];
   emit('toast', `Training scope: ${sectionIds(s).length} line(s) of “${s.book?.name}”`);
 }
 async function renameBk(b: Book) {
@@ -579,6 +631,24 @@ defineExpose({ refresh: () => (now.value = Date.now()) });
       <button class="btn wide" @click="emit('search')">🔍 Find &amp; explore lines</button>
     </section>
 
+    <section v-if="savedHere.length" class="card savedsel">
+      <div class="warnhead" @click="savedClosed = !savedClosed">
+        <span>💾 Saved {{ sideName }} selections <span class="muted">· {{ savedHere.length }}</span></span>
+        <span class="chev">{{ savedClosed ? '▸' : '▾' }}</span>
+      </div>
+      <div v-if="!savedClosed">
+        <div v-for="x in savedHere" :key="x.id" :class="['srow', { active: savedActive(x) }]">
+          <div class="smain" @click="applySaved(x)">
+            <div class="sname">{{ x.name }}<span v-if="savedActive(x)" class="sdot"> ✓</span></div>
+            <div class="small muted">{{ savedSelLines(x).length }} line{{ savedSelLines(x).length === 1 ? '' : 's' }}</div>
+          </div>
+          <button class="btn sm" @click="applySaved(x)">Select</button>
+          <button class="icon dots" @click="menu = { kind: 'saved', x }" aria-label="Selection actions">⋯</button>
+        </div>
+        <p class="small muted">Select applies a saved selection (the current one is replaced), then train it with Smart review above.</p>
+      </div>
+    </section>
+
     <section v-if="conflicts.length" class="card warncard">
       <div class="warnhead" @click="showConflicts = !showConflicts">
         <span>⚠ {{ conflicts.length }} position{{ conflicts.length === 1 ? '' : 's' }} where your active lines play different moves</span>
@@ -635,6 +705,7 @@ defineExpose({ refresh: () => (now.value = Date.now()) });
 
     <div v-if="state.selection.length" class="selbar">
       <span>{{ state.selection.length }} selected</span>
+      <button class="btn sm" @click="saveCurrent">💾 Save</button>
       <button class="btn sm" @click="copySelPgn">Copy PGN</button>
       <button class="btn sm" @click="disableSel(true)">Disable</button>
       <button class="btn sm" @click="disableSel(false)">Enable</button>
@@ -776,6 +847,14 @@ defineExpose({ refresh: () => (now.value = Date.now()) });
           <p v-for="st in menu.s.book!.studies ?? []" :key="st.id" class="small muted">
             Linked to <a :href="`https://lichess.org/study/${st.id}`" target="_blank" rel="noopener">{{ st.name }} ↗</a> · synced {{ relDay(st.syncedAt, now) }}<span v-if="st.changed" class="t-due"> · changed on lichess</span>
           </p>
+        </template>
+        <template v-else-if="menu.kind === 'saved'">
+          <h3>💾 {{ menu.x.name }}</h3>
+          <button class="btn wide" @click="applySaved(menu.x)">☑ Select these lines</button>
+          <button class="btn wide" @click="smartSaved(menu.x)">▶ Smart review this selection</button>
+          <button class="btn wide" :disabled="!sideSelection.length" @click="updateSaved(menu.x)">⟲ Replace with the current selection ({{ sideSelection.length }})</button>
+          <button class="btn wide" @click="renameSaved(menu.x)">✎ Rename</button>
+          <button class="btn wide danger" @click="deleteSaved(menu.x)">🗑 Delete</button>
         </template>
         <template v-else-if="menu.kind === 'bookdel'">
           <h3>Delete “{{ menu.b.name }}”?</h3>

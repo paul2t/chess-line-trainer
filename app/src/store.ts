@@ -134,6 +134,7 @@ const K_CHAPTERS = 'clt.chapters.v2';
 const K_STATS = 'clt.stats.v1';
 const K_SETTINGS = 'clt.settings.v1';
 const K_SEL = 'clt.selection.v1';
+const K_SAVEDSEL = 'clt.savedsel.v1';
 const K_DIS = 'clt.disabled.v1';
 const K_DEL = 'clt.deleted.v1';
 const K_META = 'clt.metaupdated.v1';
@@ -268,12 +269,17 @@ function normalizeBooks(books: Book[], chapters: Chapter[] = loadedChapters): Bo
 }
 const loadedChapters = initialChapters();
 
+/** A named selection of lines, kept to apply later. All its lines are on one side. */
+export interface SavedSel { id: string; name: string; color: Color; ids: string[]; created: number }
+
 export const state = reactive({
   chapters: loadedChapters,
   books: normalizeBooks(load<Book[]>(K_BOOKS, [])),
   stats: load<Record<string, LineStat>>(K_STATS, {}),
   settings: { sessionSize: 10, autoNext: true, repeatFailed: true, opponentDelay: 450, theme: 'blue3', pieceSet: 'cburnett', sound: true, volume: 0.7, searchColor: 'all', lichessRatings: ['400', '1000', '1200', '1400', '1600', '1800', '2000', '2200', '2500'], lichessSpeeds: ['blitz', 'rapid', 'classical'], missingThreshold: 10, libraryTab: 'w', searchHideOff: false, searchSelectedOnly: true, showComments: false, ...load<Partial<Settings>>(K_SETTINGS, {}) } as Settings,
   selection: load<string[]>(K_SEL, []),
+  /** Selections saved with a name (shown on the tab of their colour). */
+  savedSels: load<SavedSel[]>(K_SAVEDSEL, []),
   /** Lines excluded from training (line id → true). */
   disabled: load<Record<string, true>>(K_DIS, {}),
   /** Tombstones so a chapter deleted on one device isn't re-uploaded by another. */
@@ -301,11 +307,11 @@ watch(() => state.books, () => saveSoon(K_BOOKS, () => save(K_BOOKS, state.books
 watch(() => state.stats, () => saveSoon(K_STATS, () => save(K_STATS, state.stats)), { deep: true });
 /** Set while applying data that came from the cloud, so it isn't stamped as a local edit. */
 export const applying = { remote: false };
-watch(() => [state.settings, state.selection, state.disabled], () => {
+watch(() => [state.settings, state.selection, state.disabled, state.savedSels], () => {
   if (!applying.remote) state.metaUpdated = Date.now();
   void tMisc;
   saveSoon('misc', () => {
-    save(K_SETTINGS, state.settings); save(K_SEL, state.selection); save(K_DIS, state.disabled); save(K_META, state.metaUpdated);
+    save(K_SETTINGS, state.settings); save(K_SEL, state.selection); save(K_SAVEDSEL, state.savedSels); save(K_DIS, state.disabled); save(K_META, state.metaUpdated);
   });
 }, { deep: true });
 watch(() => state.deletedChapters, () => save(K_DEL, state.deletedChapters), { deep: true });
@@ -356,6 +362,44 @@ export const allLines = computed<Map<string, LibLine>>(() => {
     }
   return m;
 });
+
+/* ---------- selection: one side at a time, and named selections ---------- */
+
+/** Selected lines keep to one side: when both are present, the side of `prefer` (or the first) wins. */
+export function normalizeSelection(prefer: Color = state.settings.libraryTab) {
+  const sides = new Set<Color>();
+  for (const id of state.selection) { const l = allLines.value.get(id); if (l) sides.add(l.color); }
+  if (sides.size < 2) return;
+  const keep: Color = sides.has(prefer) ? prefer : [...sides][0];
+  state.selection = state.selection.filter((id) => { const l = allLines.value.get(id); return !l || l.color === keep; });
+}
+watch([() => state.selection, allLines], () => normalizeSelection(), { flush: 'post', immediate: true });
+
+/** Selects lines of `color`, dropping any selected line of the other side. Returns how many were dropped. */
+export function addToSelection(ids: string[], color: Color): number {
+  const kept = state.selection.filter((id) => { const l = allLines.value.get(id); return !l || l.color === color; });
+  const dropped = state.selection.length - kept.length;
+  state.selection = [...new Set([...kept, ...ids])];
+  return dropped;
+}
+
+const normName = (n: string) => n.trim().toLowerCase();
+/** Saves the lines as a named selection of that side; a selection of the same name and side is replaced. */
+export function saveSelection(name: string, ids: string[], color: Color): { sel: SavedSel; replaced: boolean } {
+  const ex = state.savedSels.find((x) => x.color === color && normName(x.name) === normName(name));
+  if (ex) { ex.ids = [...ids]; return { sel: ex, replaced: true }; }
+  const sel: SavedSel = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: name.trim(), color, ids: [...ids], created: Date.now() };
+  state.savedSels.push(sel);
+  return { sel, replaced: false };
+}
+export function deleteSavedSel(s: SavedSel) {
+  const i = state.savedSels.indexOf(s);
+  if (i >= 0) state.savedSels.splice(i, 1);
+}
+/** Lines of a saved selection that still exist. */
+export function savedSelLines(s: SavedSel): string[] {
+  return s.ids.filter((id) => allLines.value.has(id));
+}
 
 /** A line is off when you switched it off, or when its chapter is off. */
 export function isOff(id: string): boolean {
@@ -725,7 +769,7 @@ export function relDay(t: number, now = Date.now()): string {
 /* ---------- backup ---------- */
 
 export function exportBackup(): string {
-  return JSON.stringify({ app: 'chess-line-trainer', v: 2, exported: Date.now(), books: state.books, chapters: state.chapters, stats: state.stats, settings: state.settings, disabled: state.disabled });
+  return JSON.stringify({ app: 'chess-line-trainer', v: 2, exported: Date.now(), books: state.books, chapters: state.chapters, stats: state.stats, settings: state.settings, disabled: state.disabled, savedSels: state.savedSels });
 }
 
 /** Import a backup (v2 chapters, or v1 PGN files which are migrated). Chapters are matched by id, then name. */
@@ -755,6 +799,7 @@ export function importBackup(json: string): string {
   }
   if (data.settings) Object.assign(state.settings, data.settings);
   if (data.disabled) Object.assign(state.disabled, data.disabled);
+  for (const x of (data.savedSels ?? []) as SavedSel[]) if (!state.savedSels.some((y) => y.id === x.id || (y.color === x.color && normName(y.name) === normName(x.name)))) state.savedSels.push(x);
   return `Imported ${incoming.length} chapter(s) (${nc} new) and progress for ${ns} line(s).`;
 }
 

@@ -468,7 +468,7 @@ const storageKb = computed(() => {
         <p><b>Smart review</b> picks the lines with the most recent mistakes first (a mistake counts less as it gets older, halving every week), then lines that are due — those you often get wrong, and those most played on lichess, first. A mistake makes a line due again and lowers its “ease”; a clean run multiplies its interval by that ease (about ×1.3 for lines you often miss, up to ×2.6 for easy ones), so difficult lines come back much more often. Lines played a lot on lichess grow their interval a little more slowly.</p>
         <p><b>Drill today's mistakes</b> replays every line you missed today, putting a line back in the queue each time you miss it, until you get them all right.</p>
         <p>A hint or “show move” counts as a mistake. Playing a move that belongs to another line of the PGN doesn't — you just get to try again.</p>
-        <p>Select files, chapters or individual lines to restrict training to them. Use the switch on a line, or <i>Disable</i> on a selection, to exclude lines entirely.</p>
+        <p>Select chapters or individual lines (of one side at a time) to restrict training to them; 💾 Save keeps a selection under a name, to select again later from the saved list. Use the switch on a line, or <i>Disable</i> on a selection, to exclude lines entirely.</p>
         <p>Re-loading a PGN with the same file name updates it; progress is kept for lines whose moves didn't change.</p>
       </section>
     </div>

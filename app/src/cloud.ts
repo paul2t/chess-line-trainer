@@ -15,7 +15,7 @@
  *                       migrate a chapter that has no h_ document yet — they stay as a backup.
  */
 import { reactive, watch } from 'vue';
-import { state, applying, migrateFile, normalizeChapters, type LineStat, type PgnFile, type Settings, type Chapter, type StoredLine } from './store';
+import { state, applying, migrateFile, normalizeChapters, type SavedSel, type LineStat, type PgnFile, type Settings, type Chapter, type StoredLine } from './store';
 
 export type CloudStatus = 'local' | 'connecting' | 'synced' | 'saving' | 'error' | 'signedout';
 export const cloud = reactive({ status: 'local' as CloudStatus, message: '', canDownload: false });
@@ -51,7 +51,7 @@ const shardOf = (lineId: string) => 's_' + (/^[0-9a-z]/.test(lineId) ? lineId[0]
 function buildDocs(): Map<string, Record<string, unknown>> {
   const docs = new Map<string, Record<string, unknown>>();
   docs.set('meta', {
-    settings: state.settings, selection: state.selection, disabled: state.disabled,
+    settings: state.settings, selection: state.selection, savedSels: state.savedSels, disabled: state.disabled,
     deletedFiles: state.deletedChapters, updated: state.metaUpdated,
   });
   const shards: Record<string, Record<string, LineStat>> = {};
@@ -103,13 +103,14 @@ async function pull() {
   try {
     // --- meta
     const m = remote.get('meta') as
-      | { settings?: Partial<Settings>; selection?: string[]; disabled?: Record<string, true>; deletedFiles?: Record<string, number>; updated?: number }
+      | { settings?: Partial<Settings>; selection?: string[]; savedSels?: SavedSel[]; disabled?: Record<string, true>; deletedFiles?: Record<string, number>; updated?: number }
       | undefined;
     if (m) {
       for (const [id, t] of Object.entries(m.deletedFiles ?? {})) if ((state.deletedChapters[id] ?? 0) < t) state.deletedChapters[id] = t;
       if ((m.updated ?? 0) > state.metaUpdated) {
         if (m.settings) Object.assign(state.settings, m.settings);
         if (m.selection) state.selection = [...m.selection];
+        if (m.savedSels) state.savedSels = m.savedSels;
         if (m.disabled) {
           for (const k of Object.keys(state.disabled)) delete state.disabled[k];
           Object.assign(state.disabled, m.disabled);
@@ -224,7 +225,7 @@ export async function initCloud() {
     col = db.collection('data/users/' + uid);
     await pull();
     watch(
-      () => [state.chapters, state.stats, state.settings, state.selection, state.disabled, state.deletedChapters],
+      () => [state.chapters, state.stats, state.settings, state.selection, state.savedSels, state.disabled, state.deletedChapters],
       () => schedule(),
       { deep: true },
     );
