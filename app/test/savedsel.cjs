@@ -19,6 +19,8 @@ const { chromium } = require('playwright'); const path = require('path');
   await page.locator('.lrow .cb').nth(0).click(); await page.locator('.lrow .cb').nth(1).click();
   console.log('selbar:', await t('.selbar'));
   await page.click('.selbar >> text=Save'); await page.waitForSelector('.modal .inp');
+  console.log('input focused:', await page.evaluate(() => document.activeElement === document.querySelector('.modal .inp')));
+  await page.keyboard.type('Caro main lines'); console.log('typed without clicking:', await page.inputValue('.modal .inp'));
   await page.fill('.modal .inp', 'Caro main lines'); await page.click('.modal .btn.primary'); await page.waitForTimeout(200);
   console.log('toast:', await toast(), '| saved list:', await t('.savedsel'));
   // Clear the selection, then apply the saved one

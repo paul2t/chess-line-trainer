@@ -6,6 +6,15 @@ import PositionSearch from './PositionSearch.vue';
 import { state, allLines, isOff, recordAttempt, exportBackup, importBackup, storageError, type Mode } from './store';
 import { cloud, saveFile, flush } from './cloud';
 import { confirmState, answerConfirm, askConfirm } from './confirm';
+
+/** The text prompt (rename, name a selection…) opens with its input focused and its text selected. */
+const askInput = ref<HTMLInputElement | null>(null);
+watch(() => confirmState.open, async (o) => {
+  if (!o || confirmState.input === null) return;
+  await nextTick();
+  askInput.value?.focus();
+  askInput.value?.select();
+});
 import { playSound } from './sound';
 import { lichess, login, logout, setToken, studyAccess, refreshAll, initLichess, sandboxed, popularity, RATINGS, SPEEDS, SPEED_LABEL } from './lichess';
 import { formatMoves } from './pgn';
@@ -479,7 +488,7 @@ const storageKb = computed(() => {
       <div class="modal card">
         <h3>{{ confirmState.title }}</h3>
         <p class="small muted" v-if="confirmState.body">{{ confirmState.body }}</p>
-        <input v-if="confirmState.input !== null" class="inp" v-model="confirmState.input" @keydown.enter="answerConfirm(true)" autofocus />
+        <input v-if="confirmState.input !== null" class="inp" v-model="confirmState.input" @keydown.enter="answerConfirm(true)" ref="askInput" autocomplete="off" />
         <div class="row2">
           <button class="btn wide" @click="answerConfirm(false)">Cancel</button>
           <button :class="['btn wide', confirmState.input !== null ? 'primary' : 'danger']" @click="answerConfirm(true)">{{ confirmState.ok }}</button>
